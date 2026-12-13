@@ -2,9 +2,9 @@
   "name": "zyro-bot",
   "version": "1.0.0",
   "description": "Bot Discord ZYRO BOT com comandos, canais e tickets",
-  "main": "src/index.js",
+  "main": "index.js",
   "scripts": {
-    "start": "node src/index.js"
+"start": "node index.js"
   },
   "dependencies": {
     "discord.js": "^14.25.1",
