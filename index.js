@@ -32,7 +32,7 @@ for (const key of required) {
   }
 }
 
-const SUPPORT_ROLE_ID = process.env.SUPPORT_ROLE_ID;
+const SUPPORT_ROLE_ID = process.env.SUPPORT_ROLE_ID || "1581711020877947031";
 const ENTRADAS_CHANNEL_ID = "1581744907692023858";
 const SAIDAS_CHANNEL_ID = "1582421816595718275";
 
@@ -754,7 +754,7 @@ client.on("interactionCreate", async interaction => {
       const existing = channels.find(channel =>
         channel &&
         channel.type === ChannelType.GuildText &&
-        channel.topic === `zyro-ticket:${interaction.user.id}`
+        channel.topic?.startsWith(`zyro-ticket:${interaction.user.id}`)
       );
 
       if (existing) {
@@ -821,7 +821,12 @@ client.on("interactionCreate", async interaction => {
         )
         .setTimestamp();
 
-      const closeRow = new ActionRowBuilder().addComponents(
+      const ticketActions = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId("zyro_assume_ticket")
+          .setLabel("Assumir ticket")
+          .setEmoji("🙋")
+          .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
           .setCustomId("zyro_close_ticket")
           .setLabel("Fechar ticket")
@@ -832,7 +837,7 @@ client.on("interactionCreate", async interaction => {
       await ticket.send({
         content: `${interaction.user} <@&${supportRole.id}>`,
         embeds: [embedTicket],
-        components: [closeRow]
+        components: [ticketActions]
       });
 
       return interaction.editReply(`🎫 Seu ticket foi criado: ${ticket}`);
@@ -895,45 +900,94 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
-      // FECHAMENTO SOMENTE PELA EQUIPE
+      // AÇÕES DOS TICKETS: SOMENTE EQUIPE PODE ASSUMIR OU FECHAR
 
-      if (interaction.customId === "zyro_close_ticket") {
-        const isTicket = interaction.channel?.topic?.startsWith("zyro-ticket:");
+      if (["zyro_assume_ticket", "zyro_close_ticket", "zyro_close_confirm", "zyro_close_cancel"].includes(interaction.customId)) {
+        const channel = interaction.channel;
+        const topic = channel?.topic || "";
+        const isTicket = topic.startsWith("zyro-ticket:");
 
         if (!isTicket) {
           return interaction.reply({
-            content: "❌ Este botão só funciona em um ticket.",
+            content: "❌ Este botão só funciona dentro de um ticket.",
             ephemeral: true
           });
         }
 
-        const isStaff = interaction.memberPermissions?.has(
-          PermissionFlagsBits.ManageChannels
-        );
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        const isGuildOwner = interaction.guild.ownerId === interaction.user.id;
+        const hasManageChannels = member.permissions.has(PermissionFlagsBits.ManageChannels);
+        const hasSupportRole = Boolean(SUPPORT_ROLE_ID && member.roles.cache.has(SUPPORT_ROLE_ID));
+        const canManageTicket = isGuildOwner || hasManageChannels || hasSupportRole;
 
-        const member = await interaction.guild.members
-          .fetch(interaction.user.id);
-
-        const hasSupportRole = Boolean(
-          SUPPORT_ROLE_ID &&
-          member.roles.cache.has(SUPPORT_ROLE_ID)
-        );
-
-        if (!isStaff && !hasSupportRole) {
+        if (!canManageTicket) {
           return interaction.reply({
-            content: "❌ Somente a equipe pode fechar este ticket!",
+            content: "❌ Somente a equipe autorizada pode assumir ou fechar tickets.",
             ephemeral: true
           });
         }
 
-        await interaction.reply({
-          content: "🔒 Ticket fechado! O canal será excluído em 5 segundos."
-        });
+        if (interaction.customId === "zyro_assume_ticket") {
+          const parts = topic.split(":");
+          const currentAssignee = parts[3] || null;
 
-        setTimeout(() => {
-          interaction.channel.delete("Ticket fechado pela equipe")
-            .catch(console.error);
-        }, 5000);
+          if (currentAssignee) {
+            return interaction.reply({
+              content: currentAssignee === interaction.user.id
+                ? "ℹ️ Você já assumiu este ticket."
+                : `❌ Este ticket já foi assumido por <@${currentAssignee}>.`,
+              ephemeral: true
+            });
+          }
+
+          await channel.setTopic(`zyro-ticket:${parts[1]}:assigned:${interaction.user.id}`);
+
+          const assignedEmbed = new EmbedBuilder()
+            .setColor(0x2ecc71)
+            .setDescription(`🙋 **Ticket assumido por ${interaction.user}.**
+Este membro da equipe ficará responsável pelo atendimento.`)
+            .setTimestamp();
+
+          return interaction.reply({ embeds: [assignedEmbed] });
+        }
+
+        if (interaction.customId === "zyro_close_ticket") {
+          const confirmRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("zyro_close_confirm")
+              .setLabel("Confirmar fechamento")
+              .setEmoji("🔒")
+              .setStyle(ButtonStyle.Danger),
+            new ButtonBuilder()
+              .setCustomId("zyro_close_cancel")
+              .setLabel("Cancelar")
+              .setStyle(ButtonStyle.Secondary)
+          );
+
+          return interaction.reply({
+            content: "⚠️ Tem certeza de que deseja fechar este ticket? Somente a equipe pode confirmar.",
+            components: [confirmRow],
+            ephemeral: true
+          });
+        }
+
+        if (interaction.customId === "zyro_close_cancel") {
+          return interaction.update({
+            content: "❎ Fechamento cancelado. O ticket continua aberto.",
+            components: []
+          });
+        }
+
+        if (interaction.customId === "zyro_close_confirm") {
+          await interaction.update({
+            content: "🔒 Ticket fechado pela equipe. O canal será excluído em 5 segundos.",
+            components: []
+          });
+
+          setTimeout(() => {
+            channel.delete(`Ticket fechado por ${interaction.user.tag}`).catch(console.error);
+          }, 5000);
+        }
       }
     }
 
