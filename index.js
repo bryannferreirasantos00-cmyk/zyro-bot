@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const fs = require("node:fs");
@@ -36,7 +35,9 @@ const CONFIG_PATH = path.join(__dirname, "ticket-config.json");
 let ticketConfig = {
   titulo: "🎫 CENTRAL DE ATENDIMENTO",
   descricao: "Precisa de ajuda? Clique no botão abaixo para abrir um ticket privado.",
-  botao: "Abrir ticket"
+  botao: "Abrir ticket",
+  categoriaId: null,
+  cargoSuporteId: null
 };
 
 try {
@@ -228,11 +229,34 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("servidor")
-    .setDescription("Mostra informações do servidor.")
+    .setDescription("Mostra informações do servidor."),
 
-].map(command => command.toJSON());
+  new SlashCommandBuilder()
+    .setName("configurar")
+    .setDescription("Configura os principais recursos do servidor.")
+    .addSubcommand(subcommand => subcommand
+      .setName("tickets")
+      .setDescription("Define o cargo e a categoria dos tickets privados.")
+      .addRoleOption(option => option
+        .setName("cargo")
+        .setDescription("Único cargo que poderá ver e atender os tickets")
+        .setRequired(true))
+      .addChannelOption(option => option
+        .setName("categoria")
+        .setDescription("Categoria onde os canais privados serão criados")
+        .addChannelTypes(ChannelType.GuildCategory)
+        .setRequired(true)))
+    .addSubcommand(subcommand => subcommand
+      .setName("nome-servidor")
+      .setDescription("Altera o nome do servidor.")
+      .addStringOption(option => option
+        .setName("nome")
+        .setDescription("Novo nome do servidor")
+        .setMaxLength(100)
+        .setRequired(true)))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 
-// ==================================
+].map(command => command.toJSON());// ==================================
 // REGISTRAR COMANDOS
 // ==================================
 
@@ -296,7 +320,9 @@ client.on("interactionCreate", async interaction => {
             "🔇 `/timeout` — aplica timeout em um membro.",
             "♻️ `/desbanir` — remove um banimento pelo ID.",
             "⚠️ `/aviso` — envia um aviso privado.",
-            "📊 `/servidor` — mostra informações do servidor."
+            "📊 `/servidor` — mostra informações do servidor.",
+            "⚙️ `/configurar tickets` — define cargo e categoria dos tickets privados.",
+            "🏷️ `/configurar nome-servidor` — altera o nome do servidor."
           ].join("\n"))
           .setFooter({
             text: "ZYRO BOT • Sistema de gerenciamento"
@@ -461,9 +487,7 @@ client.on("interactionCreate", async interaction => {
           content: `✅ O cargo ${cargo} foi entregue para ${membro}!`,
           ephemeral: true
         });
-      }
-
-      // LIMPAR CANAL
+      }      // LIMPAR CANAL
       if (interaction.commandName === "limpar-canal") {
         if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
           return interaction.reply({
@@ -684,17 +708,17 @@ client.on("interactionCreate", async interaction => {
           });
         }
 
-        if (!/^\\d{17,20}$/.test(id)) {
+        if (!/^\d{17,20}$/.test(id)) {
           return interaction.reply({
             content: "❌ Informe um ID válido do Discord.",
             ephemeral: true
           });
         }
 
-        const botMember = await interaction.guild.members.fetchMe();
-        if (!botMember.permissions.has(PermissionFlagsBits.BanMembers)) {
+        const ban = await interaction.guild.bans.fetch(id).catch(() => null);
+        if (!ban) {
           return interaction.reply({
-            content: "❌ Preciso da permissão Banir Membros.",
+            content: "❌ Esse usuário não está banido.",
             ephemeral: true
           });
         }
@@ -702,12 +726,10 @@ client.on("interactionCreate", async interaction => {
         await interaction.guild.members.unban(id, `${motivo} | Por: ${interaction.user.tag}`);
 
         return interaction.reply({
-          content: `♻️ O usuário com ID **${id}** foi desbanido.`,
+          content: `♻️ **${ban.user.tag}** foi desbanido. Motivo: ${motivo}`,
           ephemeral: true
         });
-      }
-
-      // AVISO PRIVADO
+      }      // AVISO PRIVADO
       if (interaction.commandName === "aviso") {
         const usuario = interaction.options.getUser("membro", true);
         const mensagem = interaction.options.getString("mensagem", true);
@@ -742,6 +764,53 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
+      // CONFIGURAR SERVIDOR E TICKETS
+      if (interaction.commandName === "configurar") {
+        if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({
+            content: "❌ Você precisa da permissão Gerenciar Servidor.",
+            ephemeral: true
+          });
+        }
+
+        const subcommand = interaction.options.getSubcommand();
+
+        if (subcommand === "tickets") {
+          const cargo = interaction.options.getRole("cargo", true);
+          const categoria = interaction.options.getChannel("categoria", true);
+          const botMember = await interaction.guild.members.fetchMe();
+
+          if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
+            return interaction.reply({
+              content: "❌ Preciso da permissão Gerenciar Canais.",
+              ephemeral: true
+            });
+          }
+
+          ticketConfig.cargoSuporteId = cargo.id;
+          ticketConfig.categoriaId = categoria.id;
+          salvarConfig();
+
+          return interaction.reply({
+            content: `✅ Tickets configurados!
+Cargo autorizado: ${cargo}
+Categoria dos tickets: **${categoria.name}**
+
+Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão ver o canal.`,
+            ephemeral: true
+          });
+        }
+
+        if (subcommand === "nome-servidor") {
+          const nome = interaction.options.getString("nome", true).trim();
+          if (!nome) {
+            return interaction.reply({ content: "❌ Informe um nome válido.", ephemeral: true });
+          }
+          await interaction.guild.setName(nome, `Alterado por ${interaction.user.tag} via /configurar`);
+          return interaction.reply({ content: `✅ Nome do servidor alterado para **${nome}**.`, ephemeral: true });
+        }
+      }
+
       // INFORMAÇÕES DO SERVIDOR
       if (interaction.commandName === "servidor") {
         const guild = interaction.guild;
@@ -766,9 +835,7 @@ client.on("interactionCreate", async interaction => {
           ephemeral: true
         });
       }
-    }
-
-    // ==================================
+    }    // ==================================
     // BOTÕES
     // ==================================
 
@@ -835,11 +902,11 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
-      // ABRIR TICKET
+      // ABRIR TICKET PRIVADO
       if (interaction.customId === "zyro_open_ticket") {
         await interaction.deferReply({ ephemeral: true });
 
-        const supportRoleId = process.env.SUPPORT_ROLE_ID;
+        const supportRoleId = ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID;
 
         if (!supportRoleId) {
           return interaction.editReply(
@@ -911,7 +978,7 @@ client.on("interactionCreate", async interaction => {
           }
         ];
 
-        const nomeTicket = `ticket-${interaction.user.username}`
+        const nomeTicket = `cheat-${interaction.user.username}`
           .toLowerCase()
           .replace(/[^a-z0-9-]/g, "")
           .slice(0, 80) + `-${interaction.user.id.slice(-4)}`;
@@ -919,7 +986,7 @@ client.on("interactionCreate", async interaction => {
         const ticket = await interaction.guild.channels.create({
           name: nomeTicket,
           type: ChannelType.GuildText,
-          parent: interaction.channel.parentId || undefined,
+          parent: ticketConfig.categoriaId || interaction.channel.parentId || undefined,
           position: interaction.channel.position + 1,
           topic: `zyro-ticket:${interaction.user.id}`,
           permissionOverwrites,
@@ -965,8 +1032,8 @@ client.on("interactionCreate", async interaction => {
         const member = await interaction.guild.members.fetch(interaction.user.id);
 
         const hasSupportRole = Boolean(
-          process.env.SUPPORT_ROLE_ID &&
-          member.roles.cache.has(process.env.SUPPORT_ROLE_ID)
+          (ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID) &&
+          member.roles.cache.has(ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID)
         );
 
         if (!isOwner && !isStaff && !hasSupportRole) {
