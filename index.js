@@ -35,9 +35,7 @@ const CONFIG_PATH = path.join(__dirname, "ticket-config.json");
 let ticketConfig = {
   titulo: "🎫 CENTRAL DE ATENDIMENTO",
   descricao: "Precisa de ajuda? Clique no botão abaixo para abrir um ticket privado.",
-  botao: "Abrir ticket",
-  categoriaId: null,
-  cargoSuporteId: null
+  botao: "Abrir ticket"
 };
 
 try {
@@ -55,8 +53,11 @@ function salvarConfig() {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(ticketConfig, null, 2));
 }
 
+const ENTRADAS_CHANNEL_ID = "1581744907692023858";
+const SAIDAS_CHANNEL_ID = "1582421816595718275";
+
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
 });
 
 // ==================================
@@ -145,9 +146,7 @@ const commands = [
         .setDescription("Cargo que será entregue")
         .setRequired(true)
     )
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
-
-  // NOVOS COMANDOS
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),  // NOVOS COMANDOS
   new SlashCommandBuilder()
     .setName("banir")
     .setDescription("Bane um membro do servidor.")
@@ -229,34 +228,11 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("servidor")
-    .setDescription("Mostra informações do servidor."),
+    .setDescription("Mostra informações do servidor.")
 
-  new SlashCommandBuilder()
-    .setName("configurar")
-    .setDescription("Configura os principais recursos do servidor.")
-    .addSubcommand(subcommand => subcommand
-      .setName("tickets")
-      .setDescription("Define o cargo e a categoria dos tickets privados.")
-      .addRoleOption(option => option
-        .setName("cargo")
-        .setDescription("Único cargo que poderá ver e atender os tickets")
-        .setRequired(true))
-      .addChannelOption(option => option
-        .setName("categoria")
-        .setDescription("Categoria onde os canais privados serão criados")
-        .addChannelTypes(ChannelType.GuildCategory)
-        .setRequired(true)))
-    .addSubcommand(subcommand => subcommand
-      .setName("nome-servidor")
-      .setDescription("Altera o nome do servidor.")
-      .addStringOption(option => option
-        .setName("nome")
-        .setDescription("Novo nome do servidor")
-        .setMaxLength(100)
-        .setRequired(true)))
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+].map(command => command.toJSON());
 
-].map(command => command.toJSON());// ==================================
+// ==================================
 // REGISTRAR COMANDOS
 // ==================================
 
@@ -281,6 +257,55 @@ async function registerCommands() {
 
 client.once("clientReady", () => {
   console.log(`🤖 ZYRO BOT conectado como ${client.user.tag}`);
+});
+
+// ==================================
+// ENTRADAS E SAÍDAS
+// ==================================
+
+client.on("guildMemberAdd", async member => {
+  try {
+    const canal = await member.guild.channels.fetch(ENTRADAS_CHANNEL_ID).catch(() => null);
+
+    if (!canal || !canal.isTextBased()) return;
+
+    const embed = new EmbedBuilder()
+      .setColor(0x2ecc71)
+      .setTitle("📥 NOVO MEMBRO! Seja bem-vindo(a)!")
+      .setDescription(`Olá, ${member}! Seja muito bem-vindo(a) ao **${member.guild.name}**!\n\nEsperamos que você aproveite o servidor. 💚`)
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .addFields(
+        { name: "👤 Usuário", value: `${member.user.tag}`, inline: true },
+        { name: "👥 Total de membros", value: `${member.guild.memberCount}`, inline: true }
+      )
+      .setTimestamp();
+
+    await canal.send({ embeds: [embed] });
+  } catch (error) {
+    console.error("Erro ao anunciar entrada:", error);
+  }
+});
+
+client.on("guildMemberRemove", async member => {
+  try {
+    const canal = await member.guild.channels.fetch(SAIDAS_CHANNEL_ID).catch(() => null);
+
+    if (!canal || !canal.isTextBased()) return;
+
+    const embed = new EmbedBuilder()
+      .setColor(0xe74c3c)
+      .setTitle("📤 MEMBRO SAIU DO SERVIDOR")
+      .setDescription(`**${member.user.tag}** saiu do servidor **${member.guild.name}**.`)
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .addFields(
+        { name: "👥 Total de membros", value: `${member.guild.memberCount}`, inline: true }
+      )
+      .setTimestamp();
+
+    await canal.send({ embeds: [embed] });
+  } catch (error) {
+    console.error("Erro ao anunciar saída:", error);
+  }
 });
 
 // ==================================
@@ -320,9 +345,7 @@ client.on("interactionCreate", async interaction => {
             "🔇 `/timeout` — aplica timeout em um membro.",
             "♻️ `/desbanir` — remove um banimento pelo ID.",
             "⚠️ `/aviso` — envia um aviso privado.",
-            "📊 `/servidor` — mostra informações do servidor.",
-            "⚙️ `/configurar tickets` — define cargo e categoria dos tickets privados.",
-            "🏷️ `/configurar nome-servidor` — altera o nome do servidor."
+            "📊 `/servidor` — mostra informações do servidor."
           ].join("\n"))
           .setFooter({
             text: "ZYRO BOT • Sistema de gerenciamento"
@@ -332,9 +355,7 @@ client.on("interactionCreate", async interaction => {
           embeds: [embed],
           ephemeral: true
         });
-      }
-
-      // CRIAR CANAL
+      }      // CRIAR CANAL
       if (interaction.commandName === "criar-canal") {
         if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
           return interaction.reply({
@@ -618,12 +639,10 @@ client.on("interactionCreate", async interaction => {
         await membro.kick(`${motivo} | Por: ${interaction.user.tag}`);
 
         return interaction.reply({
-          content: `👢 **${usuario.tag}** foi expulso. Motivo: ${motivo}`,
+          content: `👢 **${usuario.tag}** foi expulso.`,
           ephemeral: true
         });
-      }
-
-      // ANUNCIAR
+      }      // ANUNCIAR
       if (interaction.commandName === "anunciar") {
         const canal = interaction.options.getChannel("canal", true);
         const titulo = interaction.options.getString("titulo", true);
@@ -708,17 +727,17 @@ client.on("interactionCreate", async interaction => {
           });
         }
 
-        if (!/^\d{17,20}$/.test(id)) {
+        if (!/^\\d{17,20}$/.test(id)) {
           return interaction.reply({
             content: "❌ Informe um ID válido do Discord.",
             ephemeral: true
           });
         }
 
-        const ban = await interaction.guild.bans.fetch(id).catch(() => null);
-        if (!ban) {
+        const botMember = await interaction.guild.members.fetchMe();
+        if (!botMember.permissions.has(PermissionFlagsBits.BanMembers)) {
           return interaction.reply({
-            content: "❌ Esse usuário não está banido.",
+            content: "❌ Preciso da permissão Banir Membros.",
             ephemeral: true
           });
         }
@@ -726,10 +745,12 @@ client.on("interactionCreate", async interaction => {
         await interaction.guild.members.unban(id, `${motivo} | Por: ${interaction.user.tag}`);
 
         return interaction.reply({
-          content: `♻️ **${ban.user.tag}** foi desbanido. Motivo: ${motivo}`,
+          content: `♻️ O usuário com ID **${id}** foi desbanido.`,
           ephemeral: true
         });
-      }      // AVISO PRIVADO
+      }
+
+      // AVISO PRIVADO
       if (interaction.commandName === "aviso") {
         const usuario = interaction.options.getUser("membro", true);
         const mensagem = interaction.options.getString("mensagem", true);
@@ -762,53 +783,6 @@ client.on("interactionCreate", async interaction => {
           content: `✅ Aviso enviado por mensagem privada para **${usuario.tag}**.`,
           ephemeral: true
         });
-      }
-
-      // CONFIGURAR SERVIDOR E TICKETS
-      if (interaction.commandName === "configurar") {
-        if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
-          return interaction.reply({
-            content: "❌ Você precisa da permissão Gerenciar Servidor.",
-            ephemeral: true
-          });
-        }
-
-        const subcommand = interaction.options.getSubcommand();
-
-        if (subcommand === "tickets") {
-          const cargo = interaction.options.getRole("cargo", true);
-          const categoria = interaction.options.getChannel("categoria", true);
-          const botMember = await interaction.guild.members.fetchMe();
-
-          if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
-            return interaction.reply({
-              content: "❌ Preciso da permissão Gerenciar Canais.",
-              ephemeral: true
-            });
-          }
-
-          ticketConfig.cargoSuporteId = cargo.id;
-          ticketConfig.categoriaId = categoria.id;
-          salvarConfig();
-
-          return interaction.reply({
-            content: `✅ Tickets configurados!
-Cargo autorizado: ${cargo}
-Categoria dos tickets: **${categoria.name}**
-
-Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão ver o canal.`,
-            ephemeral: true
-          });
-        }
-
-        if (subcommand === "nome-servidor") {
-          const nome = interaction.options.getString("nome", true).trim();
-          if (!nome) {
-            return interaction.reply({ content: "❌ Informe um nome válido.", ephemeral: true });
-          }
-          await interaction.guild.setName(nome, `Alterado por ${interaction.user.tag} via /configurar`);
-          return interaction.reply({ content: `✅ Nome do servidor alterado para **${nome}**.`, ephemeral: true });
-        }
       }
 
       // INFORMAÇÕES DO SERVIDOR
@@ -902,11 +876,11 @@ Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão
         });
       }
 
-      // ABRIR TICKET PRIVADO
+      // ABRIR TICKET
       if (interaction.customId === "zyro_open_ticket") {
         await interaction.deferReply({ ephemeral: true });
 
-        const supportRoleId = ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID;
+        const supportRoleId = process.env.SUPPORT_ROLE_ID;
 
         if (!supportRoleId) {
           return interaction.editReply(
@@ -978,7 +952,7 @@ Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão
           }
         ];
 
-        const nomeTicket = `cheat-${interaction.user.username}`
+        const nomeTicket = `ticket-${interaction.user.username}`
           .toLowerCase()
           .replace(/[^a-z0-9-]/g, "")
           .slice(0, 80) + `-${interaction.user.id.slice(-4)}`;
@@ -986,7 +960,7 @@ Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão
         const ticket = await interaction.guild.channels.create({
           name: nomeTicket,
           type: ChannelType.GuildText,
-          parent: ticketConfig.categoriaId || interaction.channel.parentId || undefined,
+          parent: interaction.channel.parentId || undefined,
           position: interaction.channel.position + 1,
           topic: `zyro-ticket:${interaction.user.id}`,
           permissionOverwrites,
@@ -1032,8 +1006,8 @@ Somente quem abriu o ticket, esse cargo e a equipe com Gerenciar Canais poderão
         const member = await interaction.guild.members.fetch(interaction.user.id);
 
         const hasSupportRole = Boolean(
-          (ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID) &&
-          member.roles.cache.has(ticketConfig.cargoSuporteId || process.env.SUPPORT_ROLE_ID)
+          process.env.SUPPORT_ROLE_ID &&
+          member.roles.cache.has(process.env.SUPPORT_ROLE_ID)
         );
 
         if (!isOwner && !isStaff && !hasSupportRole) {
