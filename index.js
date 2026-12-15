@@ -146,7 +146,8 @@ const commands = [
         .setDescription("Cargo que será entregue")
         .setRequired(true)
     )
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),  // NOVOS COMANDOS
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+
   new SlashCommandBuilder()
     .setName("banir")
     .setDescription("Bane um membro do servidor.")
@@ -249,9 +250,7 @@ async function registerCommands() {
   );
 
   console.log("✅ Comandos registrados no servidor.");
-}
-
-// ==================================
+}// ==================================
 // BOT ONLINE
 // ==================================
 
@@ -355,7 +354,9 @@ client.on("interactionCreate", async interaction => {
           embeds: [embed],
           ephemeral: true
         });
-      }      // CRIAR CANAL
+      }
+
+      // CRIAR CANAL
       if (interaction.commandName === "criar-canal") {
         if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
           return interaction.reply({
@@ -508,7 +509,9 @@ client.on("interactionCreate", async interaction => {
           content: `✅ O cargo ${cargo} foi entregue para ${membro}!`,
           ephemeral: true
         });
-      }      // LIMPAR CANAL
+      }
+
+      // LIMPAR CANAL
       if (interaction.commandName === "limpar-canal") {
         if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
           return interaction.reply({
@@ -536,9 +539,7 @@ client.on("interactionCreate", async interaction => {
           components: [row],
           ephemeral: true
         });
-      }
-
-      // PAINEL DE TICKETS
+      }      // PAINEL DE TICKETS
       if (interaction.commandName === "ticket-painel") {
         if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
           return interaction.reply({
@@ -642,7 +643,9 @@ client.on("interactionCreate", async interaction => {
           content: `👢 **${usuario.tag}** foi expulso.`,
           ephemeral: true
         });
-      }      // ANUNCIAR
+      }
+
+      // ANUNCIAR
       if (interaction.commandName === "anunciar") {
         const canal = interaction.options.getChannel("canal", true);
         const titulo = interaction.options.getString("titulo", true);
@@ -983,9 +986,7 @@ client.on("interactionCreate", async interaction => {
         return interaction.editReply(
           `🎫 Seu ticket privado foi criado: ${ticket}`
         );
-      }
-
-      // FECHAR TICKET
+      }      // FECHAR TICKET
       if (interaction.customId === "zyro_close_ticket") {
         const isTicket = interaction.channel?.topic?.startsWith("zyro-ticket:");
 
@@ -995,9 +996,6 @@ client.on("interactionCreate", async interaction => {
             ephemeral: true
           });
         }
-
-        const ownerId = interaction.channel.topic.split(":")[1];
-        const isOwner = interaction.user.id === ownerId;
 
         const isStaff = interaction.memberPermissions?.has(
           PermissionFlagsBits.ManageChannels
@@ -1010,7 +1008,8 @@ client.on("interactionCreate", async interaction => {
           member.roles.cache.has(process.env.SUPPORT_ROLE_ID)
         );
 
-        if (!isOwner && !isStaff && !hasSupportRole) {
+        // Somente a equipe de suporte ou quem tem Gerenciar Canais pode fechar.
+        if (!isStaff && !hasSupportRole) {
           return interaction.reply({
             content: "❌ Você não tem permissão para fechar este ticket.",
             ephemeral: true
