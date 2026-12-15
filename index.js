@@ -41,14 +41,32 @@ const CONFIG_PATH = path.join(__dirname, "ticket-config.json");
 let ticketConfig = {
   titulo: "💙 ZYRO SENSI | CENTRAL DE ATENDIMENTO",
   descricao: "Escolha abaixo o tipo de atendimento que deseja.",
-  botao: "Abrir ticket"
+  botao: "Abrir ticket",
+  pack: {
+    titulo: "📦 ZYRO SENSI | PACK ANDROID",
+    descricao: "Quer comprar o Pack Android ou tirar dúvidas? Selecione uma opção abaixo."
+  },
+  fps120: {
+    titulo: "🚀 ZYRO SENSI | 120 FPS",
+    descricao: "Quer comprar o método 120 FPS ou tirar dúvidas? Selecione uma opção abaixo."
+  }
 };
 
 try {
   if (fs.existsSync(CONFIG_PATH)) {
+    const savedConfig = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+
     ticketConfig = {
       ...ticketConfig,
-      ...JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"))
+      ...savedConfig,
+      pack: {
+        ...ticketConfig.pack,
+        ...(savedConfig.pack || {})
+      },
+      fps120: {
+        ...ticketConfig.fps120,
+        ...(savedConfig.fps120 || {})
+      }
     };
   }
 } catch (error) {
@@ -213,7 +231,31 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("servidor")
-    .setDescription("Mostra informações do servidor.")
+    .setDescription("Mostra informações do servidor."),
+
+  new SlashCommandBuilder()
+    .setName("painel-pack")
+    .setDescription("Publica o painel de atendimento do Pack Android.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+
+  new SlashCommandBuilder()
+    .setName("painel-120fps")
+    .setDescription("Publica o painel de atendimento do 120 FPS.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+
+  new SlashCommandBuilder()
+    .setName("configurar-pack")
+    .setDescription("Altera título e descrição do painel Pack.")
+    .addStringOption(o => o.setName("titulo").setDescription("Título do painel").setRequired(true))
+    .addStringOption(o => o.setName("descricao").setDescription("Descrição do painel").setRequired(true))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+
+  new SlashCommandBuilder()
+    .setName("configurar-120fps")
+    .setDescription("Altera título e descrição do painel 120 FPS.")
+    .addStringOption(o => o.setName("titulo").setDescription("Título do painel").setRequired(true))
+    .addStringOption(o => o.setName("descricao").setDescription("Descrição do painel").setRequired(true))
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
 ].map(command => command.toJSON());
 
 // ==================================
@@ -333,8 +375,12 @@ client.on("interactionCreate", async interaction => {
             "`/ping` — Verifica o bot",
             "`/ajuda` — Lista de comandos",
             "`/criar-canal` — Cria canal",
-            "`/ticket-painel` — Painel de tickets",
-            "`/configurar-ticket` — Configura painel",
+            "`/ticket-painel` — Painel geral de tickets",
+            "`/painel-pack` — Painel Pack Android",
+            "`/painel-120fps` — Painel 120 FPS",
+            "`/configurar-pack` — Configura painel Pack",
+            "`/configurar-120fps` — Configura painel 120 FPS",
+            "`/configurar-ticket` — Configura painel geral",
             "`/configurar-botao` — Configura botão",
             "`/limpar-canal` — Apaga canal",
             "`/cargo` — Entrega cargo",
@@ -365,6 +411,18 @@ client.on("interactionCreate", async interaction => {
 
         return interaction.reply({
           content: `✅ Canal criado: ${canal}`,
+          ephemeral: true
+        });
+      }
+
+      if (command === "configurar-pack" || command === "configurar-120fps") {
+        const chave = command === "configurar-pack" ? "pack" : "fps120";
+        ticketConfig[chave].titulo = interaction.options.getString("titulo", true);
+        ticketConfig[chave].descricao = interaction.options.getString("descricao", true);
+        salvarConfig();
+
+        return interaction.reply({
+          content: `✅ Painel ${chave === "pack" ? "Pack Android" : "120 FPS"} configurado! As opções de seleção foram mantidas.`,
           ephemeral: true
         });
       }
@@ -435,6 +493,51 @@ client.on("interactionCreate", async interaction => {
       }
 
       // PAINEL DE TICKETS
+
+      if (command === "painel-pack" || command === "painel-120fps") {
+        const isPack = command === "painel-pack";
+        const config = isPack ? ticketConfig.pack : ticketConfig.fps120;
+
+        const menu = new StringSelectMenuBuilder()
+          .setCustomId(isPack ? "zyro_pack_select" : "zyro_120fps_select")
+          .setPlaceholder(isPack ? "Selecione uma opção sobre o Pack" : "Selecione uma opção sobre o 120 FPS")
+          .addOptions(
+            {
+              label: "Comprar",
+              description: isPack ? "Quero comprar o Pack Android." : "Quero comprar o método 120 FPS.",
+              value: isPack ? "pack_comprar" : "fps120_comprar",
+              emoji: "🛒"
+            },
+            {
+              label: "Dúvidas",
+              description: isPack ? "Tenho dúvidas sobre o Pack Android." : "Tenho dúvidas sobre o 120 FPS.",
+              value: isPack ? "pack_duvidas" : "fps120_duvidas",
+              emoji: "❓"
+            },
+            {
+              label: "Suporte",
+              description: "Preciso de ajuda com este produto.",
+              value: isPack ? "pack_suporte" : "fps120_suporte",
+              emoji: "🛠️"
+            }
+          );
+
+        const embed = new EmbedBuilder()
+          .setColor(0x168BFF)
+          .setTitle(config.titulo)
+          .setDescription(`${config.descricao}\n\n🎫 **Selecione uma opção no menu abaixo.**`)
+          .setFooter({ text: "ZYRO SENSI • Atendimento" });
+
+        await interaction.channel.send({
+          embeds: [embed],
+          components: [new ActionRowBuilder().addComponents(menu)]
+        });
+
+        return interaction.reply({
+          content: `✅ Painel ${isPack ? "Pack Android" : "120 FPS"} publicado com o menu de seleção!`,
+          ephemeral: true
+        });
+      }
 
       if (command === "ticket-painel") {
         const embed = new EmbedBuilder()
@@ -603,14 +706,20 @@ client.on("interactionCreate", async interaction => {
 
     if (
       interaction.isStringSelectMenu() &&
-      interaction.customId === "zyro_ticket_select"
+      ["zyro_ticket_select", "zyro_pack_select", "zyro_120fps_select"].includes(interaction.customId)
     ) {
       await interaction.deferReply({ ephemeral: true });
 
       const tipos = {
         suporte: { nome: "suporte", titulo: "🛠️ SUPORTE" },
         compras: { nome: "compras", titulo: "🛒 COMPRAS" },
-        duvidas: { nome: "duvidas", titulo: "❓ DÚVIDAS GERAIS" }
+        duvidas: { nome: "duvidas", titulo: "❓ DÚVIDAS GERAIS" },
+        pack_comprar: { nome: "pack-compra", titulo: "📦 COMPRA DO PACK ANDROID" },
+        pack_duvidas: { nome: "pack-duvidas", titulo: "❓ DÚVIDAS SOBRE O PACK ANDROID" },
+        pack_suporte: { nome: "pack-suporte", titulo: "🛠️ SUPORTE DO PACK ANDROID" },
+        fps120_comprar: { nome: "120fps-compra", titulo: "🚀 COMPRA DO 120 FPS" },
+        fps120_duvidas: { nome: "120fps-duvidas", titulo: "❓ DÚVIDAS SOBRE O 120 FPS" },
+        fps120_suporte: { nome: "120fps-suporte", titulo: "🛠️ SUPORTE DO 120 FPS" }
       };
 
       const escolhido = tipos[interaction.values[0]];
